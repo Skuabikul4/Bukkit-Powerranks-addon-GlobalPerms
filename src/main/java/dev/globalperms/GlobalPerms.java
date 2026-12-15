@@ -237,6 +237,39 @@ public class GlobalPerms extends JavaPlugin implements Listener, TabExecutor {
         return true;
     }
 
+    /**
+     * Todos los permisos conocidos del servidor (registrados por plugins y los de sus comandos),
+     * más comodines por nivel (a.*, a.b.*) y "*". Se usa para el autocompletado de /gp add.
+     */
+    private java.util.SortedSet<String> knownPermissions() {
+        java.util.SortedSet<String> out = new java.util.TreeSet<>();
+        for (Permission perm : Bukkit.getPluginManager().getPermissions()) {
+            out.add(perm.getName().toLowerCase(Locale.ROOT));
+        }
+        try {
+            for (Command c : Bukkit.getCommandMap().getKnownCommands().values()) {
+                String p = c.getPermission();
+                if (p == null || p.isBlank()) continue;
+                for (String part : p.split(";")) {
+                    if (!part.isBlank()) out.add(part.trim().toLowerCase(Locale.ROOT));
+                }
+            }
+        } catch (Throwable ignored) {
+            // si el mapa de comandos no está disponible, nos quedamos con los permisos registrados
+        }
+        java.util.Set<String> wildcards = new java.util.HashSet<>();
+        for (String node : out) {
+            int idx = node.indexOf('.');
+            while (idx > 0) {
+                wildcards.add(node.substring(0, idx + 1) + "*");
+                idx = node.indexOf('.', idx + 1);
+            }
+        }
+        out.addAll(wildcards);
+        out.add("*");
+        return out;
+    }
+
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String alias, String[] args) {
         if (!sender.hasPermission("globalperms.admin")) return List.of();
@@ -246,6 +279,16 @@ public class GlobalPerms extends JavaPlugin implements Listener, TabExecutor {
                     .collect(Collectors.toList());
         }
         String sub = args[0].toLowerCase(Locale.ROOT);
+        if (args.length == 2 && sub.equals("add")) {
+            String typed = args[1].toLowerCase(Locale.ROOT);
+            boolean negated = typed.startsWith("-");
+            String prefix = negated ? typed.substring(1) : typed;
+            return knownPermissions().stream()
+                    .filter(s -> s.startsWith(prefix))
+                    .limit(500)
+                    .map(s -> negated ? "-" + s : s)
+                    .collect(Collectors.toList());
+        }
         if (args.length == 2 && sub.equals("remove")) {
             return getConfig().getStringList("global-permissions").stream()
                     .filter(s -> s.startsWith(args[1].toLowerCase(Locale.ROOT)))
